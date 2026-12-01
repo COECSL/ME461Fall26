@@ -292,7 +292,7 @@ void main(void)
     CpuTimer2Regs.TCR.all = 0x4000;
 
 	init_serialSCIA(&SerialA,115200);
-	init_serialSCIB(&SerialB,115200);
+
     setupSpib();
 	
     // Enable CPU int1 which is connected to CPU-Timer 0, CPU int13
@@ -316,6 +316,7 @@ void main(void)
     // Enable the CAN interrupt signal
     CanbRegs.CAN_GLB_INT_EN.bit.GLBINT0_EN = 1;
 	
+	init_serialSCIB(&SerialB,115200);
 	init_serialSCIC(&SerialC,115200);
 	init_serialSCID(&SerialD,115200);
     // Enable global Interrupts and higher priority real-time debug events

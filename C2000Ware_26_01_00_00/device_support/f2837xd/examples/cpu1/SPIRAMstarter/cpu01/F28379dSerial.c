@@ -17,7 +17,6 @@
 #include <buffer.h>
 #include <F28379dSerial.h>
 #include <F2837xD_sci.h>
-#include "SpiRAM.h"
 
 serialSCIA_t SerialA;
 serialSCIB_t SerialB; 
@@ -34,6 +33,42 @@ uint32_t numRXC = 0;
 uint32_t numRXD = 0;
 
 
+uint16_t COMB_state = 0;
+uint16_t COMBLSB = 0;
+uint16_t received_CAM_countThreshold1 = 0;
+uint16_t NewCAMDataThreshold1 = 0;  // Flag new data
+CAMRecFloats_t DataFromCameraThreshold1;
+float fromCAMvaluesThreshold1[CAMNUM_FROM_FLOATS];
+uint16_t received_CAM_countThreshold2 = 0;
+uint16_t NewCAMDataThreshold2 = 0;  // Flag new data
+CAMRecFloats_t DataFromCameraThreshold2;
+float fromCAMvaluesThreshold2[CAMNUM_FROM_FLOATS];
+
+uint16_t tempLSB = 0;
+PYRecFloats_t DataFromPython;
+PYSendFloats_t DataToPython;
+uint16_t received_PY_count = 0;
+uint16_t NewPYData = 0;
+char PYsenddata[PYNUM_TOFROM_FLOATS*4+2];
+float fromPYvalues[PYNUM_TOFROM_FLOATS];
+
+CMDRecFloats_t DataFromLinuxCMD;
+uint16_t received_CMD_count = 0;
+uint16_t newLinuxCommands = 0;
+float LinuxCommands[CMDNUM_FROM_FLOATS];
+uint16_t com_state = 0;//the state of receive from pi (SCID)
+
+uint16_t new_optitrack = 0;
+float Optitrackdata[OPTITRACKDATASIZE];  // x, y, heading, trackableID, framecount
+uint16_t received_opti_count = 0;//the count for receiving optitrack data
+optiData_t optirx;
+
+char path_received[81];
+int16_t received_path_count = 0;
+int16_t newAstarPath = 0;
+
+
+
 // for SerialA
 uint16_t init_serialSCIA(serialSCIA_t *s, uint32_t baud)
 {
@@ -43,11 +78,12 @@ uint16_t init_serialSCIA(serialSCIA_t *s, uint32_t baud)
     if (s == &SerialA) {
         sci = &SciaRegs;
         s->sci = sci;
+        
         init_bufferSCIA(&s->TX);
 
-        GPIO_SetupPinMux(43, GPIO_MUX_CPU1, 15);
+        GPIO_SetupPinMux(43, GPIO_MUX_CPU1, 0);
         GPIO_SetupPinOptions(43, GPIO_INPUT, GPIO_PULLUP);
-        GPIO_SetupPinMux(42, GPIO_MUX_CPU1, 15);
+        GPIO_SetupPinMux(42, GPIO_MUX_CPU1, 0);
         GPIO_SetupPinOptions(42, GPIO_OUTPUT, GPIO_PUSHPULL);
 
     } else {
@@ -103,6 +139,10 @@ uint16_t init_serialSCIA(serialSCIA_t *s, uint32_t baud)
         PieCtrlRegs.PIEIER9.bit.INTx2 = 1;
         IER |= (M_INT9);
         PieCtrlRegs.PIEACK.all = (PIEACK_GROUP9);
+        GPIO_SetupPinMux(43, GPIO_MUX_CPU1, 15);
+        GPIO_SetupPinOptions(43, GPIO_INPUT, GPIO_PULLUP);
+        GPIO_SetupPinMux(42, GPIO_MUX_CPU1, 15);
+        GPIO_SetupPinOptions(42, GPIO_OUTPUT, GPIO_PUSHPULL);
 
     }
 
@@ -157,12 +197,13 @@ uint16_t init_serialSCIB(serialSCIB_t *s, uint32_t baud)
     if (s == &SerialB) {
         sci = &ScibRegs;
         s->sci = sci;
+        
         init_bufferSCIB(&s->TX);
 
-        GPIO_SetupPinMux(15, GPIO_MUX_CPU1, 2);
-        GPIO_SetupPinOptions(15, GPIO_INPUT, GPIO_PULLUP);
-        GPIO_SetupPinMux(14, GPIO_MUX_CPU1, 2);
-        GPIO_SetupPinOptions(14, GPIO_OUTPUT, GPIO_PUSHPULL);
+        GPIO_SetupPinMux(11, GPIO_MUX_CPU1, 0);
+        GPIO_SetupPinOptions(11, GPIO_INPUT, GPIO_PULLUP);
+        GPIO_SetupPinMux(10, GPIO_MUX_CPU1, 0);
+        GPIO_SetupPinOptions(10, GPIO_OUTPUT, GPIO_PUSHPULL);
 
 
     } else {
@@ -218,6 +259,11 @@ uint16_t init_serialSCIB(serialSCIB_t *s, uint32_t baud)
         PieCtrlRegs.PIEIER9.bit.INTx4 = 1;
         IER |= (M_INT9);
         PieCtrlRegs.PIEACK.all = (PIEACK_GROUP9);
+        GPIO_SetupPinMux(11, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(11, GPIO_INPUT, GPIO_PULLUP);
+        GPIO_SetupPinMux(10, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(10, GPIO_OUTPUT, GPIO_PUSHPULL);
+
     }
 
     return 0;
@@ -272,10 +318,11 @@ uint16_t init_serialSCIC(serialSCIC_t *s, uint32_t baud)
     if (s == &SerialC) {
         sci = &ScicRegs;
         s->sci = sci;
+        
         init_bufferSCIC(&s->TX);
-        GPIO_SetupPinMux(139, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinMux(139, GPIO_MUX_CPU1, 0);
         GPIO_SetupPinOptions(139, GPIO_INPUT, GPIO_PULLUP);
-        GPIO_SetupPinMux(56, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinMux(56, GPIO_MUX_CPU1, 0);
         GPIO_SetupPinOptions(56, GPIO_OUTPUT, GPIO_PUSHPULL);
 
     } else {
@@ -331,7 +378,10 @@ uint16_t init_serialSCIC(serialSCIC_t *s, uint32_t baud)
         PieCtrlRegs.PIEIER8.bit.INTx6 = 1;
         PieCtrlRegs.PIEACK.all = (PIEACK_GROUP8);
         IER |= (M_INT8);
-
+        GPIO_SetupPinMux(139, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(139, GPIO_INPUT, GPIO_PULLUP);
+        GPIO_SetupPinMux(56, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(56, GPIO_OUTPUT, GPIO_PUSHPULL);
     } 
 
     return 0;
@@ -386,10 +436,11 @@ uint16_t init_serialSCID(serialSCID_t *s, uint32_t baud)
     if (s == &SerialD) {
         sci = &ScidRegs;
         s->sci = sci;
+        
         init_bufferSCID(&s->TX);
-        GPIO_SetupPinMux(105, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinMux(105, GPIO_MUX_CPU1, 0);
         GPIO_SetupPinOptions(105, GPIO_INPUT, GPIO_PULLUP);
-        GPIO_SetupPinMux(104, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinMux(104, GPIO_MUX_CPU1, 0);
         GPIO_SetupPinOptions(104, GPIO_OUTPUT, GPIO_PUSHPULL);
     }
     else {
@@ -445,6 +496,11 @@ uint16_t init_serialSCID(serialSCID_t *s, uint32_t baud)
         PieCtrlRegs.PIEIER8.bit.INTx8 = 1;
         PieCtrlRegs.PIEACK.all = (PIEACK_GROUP8);
         IER |= (M_INT8);
+        GPIO_SetupPinMux(105, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(105, GPIO_INPUT, GPIO_PULLUP);
+        GPIO_SetupPinMux(104, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(104, GPIO_OUTPUT, GPIO_PUSHPULL);
+
     }
 
     return 0;
@@ -579,16 +635,7 @@ __interrupt void TXDINT_data_sent(void)
     PieCtrlRegs.PIEACK.all = PIEACK_GROUP8;
 }
 
-extern uint16_t SpiRAM_transmit_done;
-uint16_t SpiRAM_matlab_state = 0; //use for getting sci command
-char SpiRAM_send_info[3];         // send "*, NUM_PACKET, NUM_VAR"
-extern uint16_t SpiRAM_spi_state;
-extern uint32_t SpiRAM_read_packet_count; // the location to read the packet
-extern uint16_t SpiRAM_spi_read_count;    // number of total spi read
-extern uint16_t SpiRAM_buf_len;           // number of things in the buffer
-extern uint32_t SpiRAM_time_entered;      // for assigning address for the writing with DMA
-
-// for SerialA
+//for SerialA
 #ifdef _FLASH
 #pragma CODE_SECTION(RXAINT_recv_ready, ".TI.ramfunc");
 #endif
@@ -597,114 +644,20 @@ __interrupt void RXAINT_recv_ready(void)
     RXAdata = SciaRegs.SCIRXBUF.all;
 
     /* SCI PE or FE error */
-    if (RXAdata & 0xC000)
-    {
+    if (RXAdata & 0xC000) {
         SciaRegs.SCICTL1.bit.SWRESET = 0;
         SciaRegs.SCICTL1.bit.SWRESET = 1;
         SciaRegs.SCIFFRX.bit.RXFIFORESET = 0;
         SciaRegs.SCIFFRX.bit.RXFIFORESET = 1;
-    }
-    else
-    {
+    } else {
         RXAdata = RXAdata & 0x00FF;
-        numRXA++;
-        // New Code to come
-        if (SpiRAM_transmit_done)
-        {
-            // wait for 0xAA
-            if (SpiRAM_matlab_state == 0)
-            {
-                if (RXAdata == 0xAA)
-                {
-                    SpiRAM_matlab_state = 1;
-                }
-                else if (RXAdata == 0xCC)
-                {
-                    SpiRAM_matlab_state = 10;
-                }
-                else
-                {
-                    SpiRAM_matlab_state = 0;
-                }
-            }
-            else if (SpiRAM_matlab_state == 1)
-            {
-                // wait for 0x55
-                if (RXAdata == 0x55)
-                {
-                    // Set to GPIO61 to manually move chip select high low when not using DMA.
-                    GPIO_SetupPinMux(19, GPIO_MUX_CPU1, 0);  // Set as GPIO19
-                    SpiRAM_matlab_state = 2;
-                    // setup spi rx interrupt for getting data from spiram
-                    SpiRAM_send_info[0] = '*';
-                    SpiRAM_send_info[1] = NUM_PACKET;
-                    SpiRAM_send_info[2] = NUM_VAR;
-                    serial_sendSCIA(&SerialA, SpiRAM_send_info, 3);
-                    SpiaRegs.SPIFFRX.bit.RXFIFORESET = 0; // Write 0 to reset the FIFO pointer to zero, and hold in reset
-                    SpiaRegs.SPIFFRX.bit.RXFFOVFCLR = 1;  // Write 1 to clear SPIFFRX[RXFFOVF] just in case it is set
-                    SpiaRegs.SPIFFRX.bit.RXFFINTCLR = 1;  // Write 1 to clear SPIFFRX[RXFFINT] flag just in case it is set
-                    SpiaRegs.SPIFFRX.bit.RXFFIENA = 1;    // Enable the RX FIFO Interrupt.  RXFFST >= RXFFIL
-                    SpiaRegs.SPIFFRX.bit.RXFIFORESET = 1; // Re-enable receive FIFO operation
-                    SpiaRegs.SPIFFRX.bit.RXFFIL = 1;
-                    SpiRAM_spi_state = 1;
-                    GpioDataRegs.GPACLEAR.bit.GPIO19 = 1;   // slave select low
-                    SpiaRegs.SPITXBUF = 0x0540;             // write0x01 sequential mode(100 0000)
-                }
-                else
-                {
-                    SpiRAM_matlab_state = 0;
-                }
-            }
-            else if (SpiRAM_matlab_state == 2)
-            {
-                if (RXAdata == 0xDD)
-                {
-                    // Set to GPIO61 to manually move chip select high low when not using DMA.
-                    GPIO_SetupPinMux(19, GPIO_MUX_CPU1, 0);  // Set as GPIO19
-                    SpiRAM_spi_state = 1;
 
-                    SpiaRegs.SPIFFRX.bit.RXFIFORESET = 0;   // Write 0 to reset the FIFO pointer to zero, and hold in reset
-                    SpiaRegs.SPIFFRX.bit.RXFFOVFCLR = 1;    // Write 1 to clear SPIFFRX[RXFFOVF] just in case it is set
-                    SpiaRegs.SPIFFRX.bit.RXFFINTCLR = 1;    // Write 1 to clear SPIFFRX[RXFFINT] flag just in case it is set
-                    SpiaRegs.SPIFFRX.bit.RXFFIENA = 1;      // Enable the RX FIFO Interrupt.  RXFFST >= RXFFIL
-                    SpiaRegs.SPIFFRX.bit.RXFIFORESET = 1;   // Re-enable receive FIFO operation
-                    GpioDataRegs.GPACLEAR.bit.GPIO19 = 1;   // slave select low
-                    SpiaRegs.SPITXBUF = 0x0540;             // write0x01 sequential mode(100 0000)
-
-                    SpiRAM_read_packet_count += 1;
-                    SpiRAM_spi_read_count = 0;
-                    if (SpiRAM_read_packet_count == NUM_PACKET * NUM_VAR)
-                    {
-                        SpiRAM_read_packet_count = 0; // reset packet read location when done reading everything
-                    }
-                }
-                else if (RXAdata == 0xBB)
-                {
-                    SpiRAM_matlab_state = 0;
-                    SpiRAM_spi_state = 0;
-                    SpiRAM_spi_read_count = 0;
-                    SpiaRegs.SPIFFRX.bit.RXFFIL = 2;
-                }
-            }
-            else if (SpiRAM_matlab_state == 10)
-            { // get data command
-                SpiRAM_matlab_state = 0;
-                if (RXAdata == 0x55)
-                {
-                    SpiRAM_transmit_done = 0; // start transmitting
-                    GpioDataRegs.GPFCLEAR.bit.GPIO160 = 1;  // Turn off status LED for SPIRAM transfer
-                    SpiRAM_spi_state = 0;
-                    SpiRAM_spi_read_count = 0;
-                    SpiRAM_buf_len = 0;
-                    SpiRAM_time_entered = 0;
-                    SpiRAM_read_packet_count = 0; // reset packet read for next new packet
-                }
-            }
-        }
+        numRXA ++;
     }
 
     SciaRegs.SCIFFRX.bit.RXFFINTCLR = 1;
     PieCtrlRegs.PIEACK.all = PIEACK_GROUP9;
+
 }
 
 //for SerialB
@@ -723,12 +676,75 @@ __interrupt void RXBINT_recv_ready(void)
         ScibRegs.SCIFFRX.bit.RXFIFORESET = 1;
     } else {
         RXBdata = RXBdata & 0x00FF;
-        // Do something with recieved character
+        if (COMB_state == 0) {
+
+            if (RXBdata == '*') {
+                COMB_state = 1; 
+            } else {
+                COMB_state = 0;
+            }
+        } else if (COMB_state == 1) {
+
+            if (RXBdata == '*') {
+                COMB_state = 10; // into the read mode
+                received_CAM_countThreshold1 = 0;
+            } else if (RXBdata == '!') {
+                COMB_state = 20; // into the read mode
+                received_CAM_countThreshold2 = 0;
+            } else {
+                COMB_state = 0;
+            }
+        } else if (COMB_state == 10) {
+
+            if ((received_CAM_countThreshold1 % 2) == 0) {
+                COMBLSB = RXBdata;
+            } else {
+                DataFromCameraThreshold1.rawData[received_CAM_countThreshold1/2] = (RXBdata << 8) | COMBLSB;
+            }
+            received_CAM_countThreshold1++;
+            if (received_CAM_countThreshold1 >= 4*CAMNUM_FROM_FLOATS) {
+                received_CAM_countThreshold1 = 0;
+                COMB_state = 0;
+                fromCAMvaluesThreshold1[0] = DataFromCameraThreshold1.floatData[0];
+                fromCAMvaluesThreshold1[1] = DataFromCameraThreshold1.floatData[1];
+                fromCAMvaluesThreshold1[2] = DataFromCameraThreshold1.floatData[2];
+                fromCAMvaluesThreshold1[3] = DataFromCameraThreshold1.floatData[3];
+                fromCAMvaluesThreshold1[4] = DataFromCameraThreshold1.floatData[4];
+                fromCAMvaluesThreshold1[5] = DataFromCameraThreshold1.floatData[5];
+                fromCAMvaluesThreshold1[6] = DataFromCameraThreshold1.floatData[6];
+                fromCAMvaluesThreshold1[7] = DataFromCameraThreshold1.floatData[7];
+                fromCAMvaluesThreshold1[8] = DataFromCameraThreshold1.floatData[8];
+                NewCAMDataThreshold1 = 1;  // Flag new data
+            }
+        } else if (COMB_state == 20) {
+            if ((received_CAM_countThreshold2 % 2) == 0) {
+                COMBLSB = RXBdata;
+            } else {
+                DataFromCameraThreshold2.rawData[received_CAM_countThreshold2/2] = (RXBdata << 8) | COMBLSB;
+            }
+            received_CAM_countThreshold2++;
+            if (received_CAM_countThreshold2 >= 4*CAMNUM_FROM_FLOATS) {
+                received_CAM_countThreshold2 = 0;
+                COMB_state = 0;
+                fromCAMvaluesThreshold2[0] = DataFromCameraThreshold2.floatData[0];
+                fromCAMvaluesThreshold2[1] = DataFromCameraThreshold2.floatData[1];
+                fromCAMvaluesThreshold2[2] = DataFromCameraThreshold2.floatData[2];
+                fromCAMvaluesThreshold2[3] = DataFromCameraThreshold2.floatData[3];
+                fromCAMvaluesThreshold2[4] = DataFromCameraThreshold2.floatData[4];
+                fromCAMvaluesThreshold2[5] = DataFromCameraThreshold2.floatData[5];
+                fromCAMvaluesThreshold2[6] = DataFromCameraThreshold2.floatData[6];
+                fromCAMvaluesThreshold2[7] = DataFromCameraThreshold2.floatData[7];
+                fromCAMvaluesThreshold2[8] = DataFromCameraThreshold2.floatData[8];
+                NewCAMDataThreshold2 = 1;  // Flag new data
+            }
+        }
+
         numRXB ++;
     }
 
     ScibRegs.SCIFFRX.bit.RXFFINTCLR = 1;
     PieCtrlRegs.PIEACK.all = PIEACK_GROUP9;
+
 }
 
 
@@ -757,12 +773,14 @@ __interrupt void RXCINT_recv_ready(void)
 }
 
 
+
 //for SerialD
 #ifdef _FLASH
 #pragma CODE_SECTION(RXDINT_recv_ready, ".TI.ramfunc");
 #endif
 __interrupt void RXDINT_recv_ready(void)
 {
+    uint16_t i = 0;//for loop
     RXDdata = ScidRegs.SCIRXBUF.all;
 
     /* SCI PE or FE error */
@@ -773,10 +791,126 @@ __interrupt void RXDINT_recv_ready(void)
         ScidRegs.SCIFFRX.bit.RXFIFORESET = 1;
     } else {
         RXDdata = RXDdata & 0x00FF;
-	    numRXD ++;
-		
+        if (com_state == 0) {
+            if (RXDdata == '*') {
+                com_state = 1; 
+            } else if (RXDdata == 'O') {
+                com_state = 2; //for receiving optitrack data
+            } else {
+                com_state = 0;
+            }
+        } else if (com_state == 1) {
+            if (RXDdata == '*') {
+                com_state = 10; 
+                received_path_count = 0;
+                newAstarPath = 0;
+            } else if (RXDdata == '$') {
+                com_state = 30;
+                received_PY_count = 0;
+            } else if (RXDdata == '!') {
+                com_state = 40;
+                received_CMD_count = 0;
+            } else {
+                com_state = 0;
+            }
+        } else if (com_state == 10) {  // this should not occurred left it here for future code with A* path planning
+            path_received[received_path_count] = RXDdata;
+            received_path_count++;
+            if (received_path_count >= 81) {
+                received_path_count = 0;
+                com_state = 0;
+                newAstarPath = 1;
+            }
+        } else if (com_state == 2) {
+            if (RXDdata == 'p'){
+                com_state = 20;
+            } else {
+                com_state = 0;
+            }
+        } else if (com_state == 20) {
+            if (RXDdata == 't'){
+                com_state = 21;
+            } else {
+                com_state = 0;
+            }
+        } else if (com_state == 21) {
+            if (RXDdata == 'i'){
+                com_state = 22;
+            } else {
+                com_state = 0;
+            }
+        } else if (com_state == 22) {
+            if (RXDdata == ':'){
+                com_state = 23;
+                //                received_opti_count = 0;
+            } else {
+                com_state = 0;
+            }
+        } else if (com_state == 23) {
+            if (received_opti_count % 2 == 0){  // this is for motion tracking system  left for future code
+                tempLSB = RXDdata;
+            } else {
+                optirx.rawData[received_opti_count/2] = (RXDdata << 8)|tempLSB;
+            }
+            received_opti_count++;
+            if (received_opti_count >= OPTITRACKDATASIZE*4) {
+                if (new_optitrack == 0) {
+                    for (i=0;i<OPTITRACKDATASIZE;i++) {  // x, y, heading, trackableID, framecount
+                        Optitrackdata[i] = optirx.floatData[i];
+                    }
+                    new_optitrack = 1;
+                }
+                received_opti_count = 0;
+                com_state = 0;
+            }
+        } else if (com_state == 30) {
+            if ((received_PY_count % 2) == 0) {
+                tempLSB = RXDdata;
+            } else {
+                DataFromPython.rawData[received_PY_count/2] = (RXDdata << 8)|tempLSB;
+            }
+            received_PY_count++;
+            if (received_PY_count >= 4*PYNUM_TOFROM_FLOATS) {
+                received_PY_count = 0;
+                com_state = 0;
+                fromPYvalues[0] = DataFromPython.floatData[0];
+                fromPYvalues[1] = DataFromPython.floatData[1];
+                fromPYvalues[2] = DataFromPython.floatData[2];
+                fromPYvalues[3] = DataFromPython.floatData[3];
+                fromPYvalues[4] = DataFromPython.floatData[4];
+                fromPYvalues[5] = DataFromPython.floatData[5];
+                fromPYvalues[6] = DataFromPython.floatData[6];
+                fromPYvalues[7] = DataFromPython.floatData[7];
+                NewPYData = 1;  // Flag new data
+            }
+        } else if (com_state == 40) {
+            if ((received_CMD_count % 2) == 0) {
+                tempLSB = RXDdata;
+            } else {
+                DataFromLinuxCMD.rawData[received_CMD_count/2] = (RXDdata << 8)|tempLSB;
+            }
+            received_CMD_count++;
+            if (received_CMD_count >= 4*CMDNUM_FROM_FLOATS) {
+                received_CMD_count = 0;
+                com_state = 0;
+
+                LinuxCommands[0] = DataFromLinuxCMD.floatData[0];
+                LinuxCommands[1] = DataFromLinuxCMD.floatData[1];
+                LinuxCommands[2] = DataFromLinuxCMD.floatData[2];
+                LinuxCommands[3] = DataFromLinuxCMD.floatData[3];
+                LinuxCommands[4] = DataFromLinuxCMD.floatData[4];
+                LinuxCommands[5] = DataFromLinuxCMD.floatData[5];
+                LinuxCommands[6] = DataFromLinuxCMD.floatData[6];
+                LinuxCommands[7] = DataFromLinuxCMD.floatData[7];
+                LinuxCommands[8] = DataFromLinuxCMD.floatData[8];
+                LinuxCommands[9] = DataFromLinuxCMD.floatData[9];
+                LinuxCommands[10] = DataFromLinuxCMD.floatData[10];
+                newLinuxCommands = 1;  // Flag new data
+
+            }
+        }
     }
-	
+    numRXD ++;
     ScidRegs.SCIFFRX.bit.RXFFINTCLR = 1;
     PieCtrlRegs.PIEACK.all = PIEACK_GROUP8;
 }
@@ -795,6 +929,4 @@ uint16_t serial_printf(serialSCIA_t *s, char *fmt, ...)
 
     return serial_sendSCIA(s,serial_printf_bufSCIA,strlen(serial_printf_bufSCIA));
 }
-
-
 

@@ -32,13 +32,6 @@ uint32_t numRXB = 0;
 uint32_t numRXC = 0;
 uint32_t numRXD = 0;
 
-#define SIZE_PYTHON_RXBUFFER 512
-char rxBufferFromPython[SIZE_PYTHON_RXBUFFER];
-int16_t rxIndexFromPython = 0;
-uint16_t LED16bits = 0;
-uint16_t setLEDsFlag = 0;
-
-
 
 uint16_t COMB_state = 0;
 uint16_t COMBLSB = 0;
@@ -52,12 +45,12 @@ CAMRecFloats_t DataFromCameraThreshold2;
 float fromCAMvaluesThreshold2[CAMNUM_FROM_FLOATS];
 
 uint16_t tempLSB = 0;
-LVRecFloats_t DataFromLabView;
-LVSendFloats_t DataToLabView;
-uint16_t received_LV_count = 0;
-uint16_t NewLVData = 0;
-char LVsenddata[LVNUM_TOFROM_FLOATS*4+2];
-float fromLVvalues[LVNUM_TOFROM_FLOATS];
+PYRecFloats_t DataFromPython;
+PYSendFloats_t DataToPython;
+uint16_t received_PY_count = 0;
+uint16_t NewPYData = 0;
+char PYsenddata[PYNUM_TOFROM_FLOATS*4+2];
+float fromPYvalues[PYNUM_TOFROM_FLOATS];
 
 CMDRecFloats_t DataFromLinuxCMD;
 uint16_t received_CMD_count = 0;
@@ -207,10 +200,10 @@ uint16_t init_serialSCIB(serialSCIB_t *s, uint32_t baud)
         
         init_bufferSCIB(&s->TX);
 
-        GPIO_SetupPinMux(15, GPIO_MUX_CPU1, 0);
-        GPIO_SetupPinOptions(15, GPIO_INPUT, GPIO_PULLUP);
-        GPIO_SetupPinMux(14, GPIO_MUX_CPU1, 0);
-        GPIO_SetupPinOptions(14, GPIO_OUTPUT, GPIO_PUSHPULL);
+        GPIO_SetupPinMux(11, GPIO_MUX_CPU1, 0);
+        GPIO_SetupPinOptions(11, GPIO_INPUT, GPIO_PULLUP);
+        GPIO_SetupPinMux(10, GPIO_MUX_CPU1, 0);
+        GPIO_SetupPinOptions(10, GPIO_OUTPUT, GPIO_PUSHPULL);
 
 
     } else {
@@ -266,10 +259,10 @@ uint16_t init_serialSCIB(serialSCIB_t *s, uint32_t baud)
         PieCtrlRegs.PIEIER9.bit.INTx4 = 1;
         IER |= (M_INT9);
         PieCtrlRegs.PIEACK.all = (PIEACK_GROUP9);
-        GPIO_SetupPinMux(15, GPIO_MUX_CPU1, 2);
-        GPIO_SetupPinOptions(15, GPIO_INPUT, GPIO_PULLUP);
-        GPIO_SetupPinMux(14, GPIO_MUX_CPU1, 2);
-        GPIO_SetupPinOptions(14, GPIO_OUTPUT, GPIO_PUSHPULL);
+        GPIO_SetupPinMux(11, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(11, GPIO_INPUT, GPIO_PULLUP);
+        GPIO_SetupPinMux(10, GPIO_MUX_CPU1, 6);
+        GPIO_SetupPinOptions(10, GPIO_OUTPUT, GPIO_PUSHPULL);
 
     }
 
@@ -658,27 +651,6 @@ __interrupt void RXAINT_recv_ready(void)
         SciaRegs.SCIFFRX.bit.RXFIFORESET = 1;
     } else {
         RXAdata = RXAdata & 0x00FF;
-        if (RXAdata == '\n')
-        {
-            rxBufferFromPython[rxIndexFromPython] = '\0';
-            rxIndexFromPython = 0;
-            if (setLEDsFlag == 0) { //if previous flag has been processed then set flag
-                setLEDsFlag = 1;
-            }
-
-        } else if (RXAdata != '\r') { // Ignore carriage return
-
-            if (rxIndexFromPython < (SIZE_PYTHON_RXBUFFER - 1))
-            {
-                rxBufferFromPython[rxIndexFromPython] = RXAdata;
-                rxIndexFromPython++;
-            }
-            else
-            {
-                // Something went wrong, start over
-                rxIndexFromPython = 0;
-            }
-        }
 
         numRXA ++;
     }
@@ -834,7 +806,7 @@ __interrupt void RXDINT_recv_ready(void)
                 newAstarPath = 0;
             } else if (RXDdata == '$') {
                 com_state = 30;
-                received_LV_count = 0;
+                received_PY_count = 0;
             } else if (RXDdata == '!') {
                 com_state = 40;
                 received_CMD_count = 0;
@@ -892,24 +864,24 @@ __interrupt void RXDINT_recv_ready(void)
                 com_state = 0;
             }
         } else if (com_state == 30) {
-            if ((received_LV_count % 2) == 0) {
+            if ((received_PY_count % 2) == 0) {
                 tempLSB = RXDdata;
             } else {
-                DataFromLabView.rawData[received_LV_count/2] = (RXDdata << 8)|tempLSB;
+                DataFromPython.rawData[received_PY_count/2] = (RXDdata << 8)|tempLSB;
             }
-            received_LV_count++;
-            if (received_LV_count >= 4*LVNUM_TOFROM_FLOATS) {
-                received_LV_count = 0;
+            received_PY_count++;
+            if (received_PY_count >= 4*PYNUM_TOFROM_FLOATS) {
+                received_PY_count = 0;
                 com_state = 0;
-                fromLVvalues[0] = DataFromLabView.floatData[0];
-                fromLVvalues[1] = DataFromLabView.floatData[1];
-                fromLVvalues[2] = DataFromLabView.floatData[2];
-                fromLVvalues[3] = DataFromLabView.floatData[3];
-                fromLVvalues[4] = DataFromLabView.floatData[4];
-                fromLVvalues[5] = DataFromLabView.floatData[5];
-                fromLVvalues[6] = DataFromLabView.floatData[6];
-                fromLVvalues[7] = DataFromLabView.floatData[7];
-                NewLVData = 1;  // Flag new data
+                fromPYvalues[0] = DataFromPython.floatData[0];
+                fromPYvalues[1] = DataFromPython.floatData[1];
+                fromPYvalues[2] = DataFromPython.floatData[2];
+                fromPYvalues[3] = DataFromPython.floatData[3];
+                fromPYvalues[4] = DataFromPython.floatData[4];
+                fromPYvalues[5] = DataFromPython.floatData[5];
+                fromPYvalues[6] = DataFromPython.floatData[6];
+                fromPYvalues[7] = DataFromPython.floatData[7];
+                NewPYData = 1;  // Flag new data
             }
         } else if (com_state == 40) {
             if ((received_CMD_count % 2) == 0) {
