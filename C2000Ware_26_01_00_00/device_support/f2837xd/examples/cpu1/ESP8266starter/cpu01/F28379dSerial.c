@@ -737,6 +737,8 @@ __interrupt void RXBINT_recv_ready(void)
                 fromCAMvaluesThreshold2[8] = DataFromCameraThreshold2.floatData[8];
                 NewCAMDataThreshold2 = 1;  // Flag new data
             }
+        } else {
+            COMB_state = 0;
         }
 
         numRXB ++;
@@ -908,6 +910,8 @@ __interrupt void RXDINT_recv_ready(void)
                 newLinuxCommands = 1;  // Flag new data
 
             }
+        } else {
+            com_state = 0;
         }
     }
     numRXD ++;
