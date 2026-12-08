@@ -286,9 +286,13 @@ typedef long double                             float64;
 typedef struct { Uint32 low32; Uint32 high32; } Uint64;
 typedef struct { int32  low32; int32  high32; } int64;
 #else // __TMS320C28XX__
+// Dan Block 12/8/26  Changed int to short for 25.11.0 compiler
+// If changing to 25.11.1, and probably higher, change short back to int
 typedef short                                   int16;
 typedef long                                    int32;
 typedef long long                               int64;
+// Dan Block 12/8/26  Changed int to short for 25.11.0 compiler
+// If changing to 25.11.1, and probably higher, change short back to int
 typedef unsigned short                            Uint16;
 typedef unsigned long                           Uint32;
 typedef unsigned long long                      Uint64;
